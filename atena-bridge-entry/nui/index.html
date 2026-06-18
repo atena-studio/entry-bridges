@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<title>entry</title>
+<style>
+  :root { --accent: #5fd6c4; --ink: #dff1ed; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: "Consolas", "SF Mono", ui-monospace, monospace;
+    user-select: none; pointer-events: none;
+  }
+  #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .8s ease; }
+  #stage.on { opacity: 1; }
+
+  /* radial vignette — darkens the edges, focuses the centre (cinematic depth). */
+  #vignette {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 38%, rgba(0,0,0,.78) 100%);
+  }
+  /* faint cyan "digital" wash + scanlines for the needlecast / reintegration feel. */
+  #scan {
+    position: absolute; inset: 0; mix-blend-mode: screen; opacity: .12;
+    background:
+      repeating-linear-gradient(to bottom, rgba(95,214,196,.5) 0 1px, transparent 1px 3px);
+    animation: drift 8s linear infinite;
+  }
+  @keyframes drift { from { background-position-y: 0; } to { background-position-y: 120px; } }
+
+  /* letterbox bars — slide in to frame the shot. */
+  .bar { position: absolute; left: 0; right: 0; height: 12vh; background: #000; transition: transform .9s cubic-bezier(.2,.7,.2,1); }
+  #barTop { top: 0; transform: translateY(-100%); }
+  #barBot { bottom: 0; transform: translateY(100%); }
+  #stage.bars #barTop { transform: translateY(0); }
+  #stage.bars #barBot { transform: translateY(0); }
+
+  /* lower-third subtitle. */
+  #sub { position: absolute; left: 0; right: 0; bottom: 15vh; display: flex; justify-content: center; }
+  #card { max-width: 62vw; text-align: center; opacity: 0; transform: translateY(8px); transition: opacity .45s ease, transform .45s ease; }
+  #card.show { opacity: 1; transform: translateY(0); }
+  #tag { display: block; color: var(--accent); font-size: .82vw; letter-spacing: .42em; margin-bottom: .7vh; opacity: .85; }
+  #txt { color: var(--ink); font-size: 1.55vw; letter-spacing: .06em; line-height: 1.55; text-shadow: 0 0 12px rgba(95,214,196,.3), 0 2px 8px rgba(0,0,0,.95); }
+  #cursor { display: inline-block; width: .5ch; animation: blink 1s steps(1) infinite; color: var(--accent); }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* interactive chooser (gender pick) — two cards, centred. pointer-events:auto so it's clickable even though
+     the body is pass-through; shown only while the bridge has taken NUI focus for an interactive beat. */
+  #chooser { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; gap: 3vw; pointer-events: auto; }
+  #chooser.show { display: flex; }
+  .gcard {
+    width: 16vw; height: 22vh; border: 1px solid rgba(95,214,196,.35); border-radius: 2px;
+    background: rgba(4,12,12,.55); backdrop-filter: blur(5px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4vh;
+    cursor: pointer; transition: border-color .2s ease, background .2s ease, transform .2s ease;
+  }
+  .gcard:hover { border-color: var(--accent); background: rgba(95,214,196,.12); transform: translateY(-6px); }
+  .gcard .gi { font-size: 3.4vw; color: var(--accent); line-height: 1; text-shadow: 0 0 16px rgba(95,214,196,.5); }
+  .gcard .gl { color: var(--ink); font-size: 1.1vw; letter-spacing: .34em; }
+  .gcard .gs { color: var(--accent); font-size: .66vw; letter-spacing: .26em; opacity: .6; }
+
+  /* re-sleeve transfer flash — a quick white bloom (the moment the stack locks into the new body). */
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #flash.go { animation: flashAnim .55s ease-out; }
+  @keyframes flashAnim { 0% { opacity: 0; } 14% { opacity: .92; } 100% { opacity: 0; } }
+
+  /* sleeve bay carousel — arrows + index readout + confirm, anchored low (the preview ped fills the frame). */
+  /* character creator panel — a left-anchored column of editable attributes (◀ label value ▶) + footer. */
+  #creator { position: absolute; left: 3vw; top: 50%; transform: translateY(-50%); width: 21vw; display: none;
+             flex-direction: column; gap: .7vh; pointer-events: auto;
+             background: rgba(4,12,12,.55); backdrop-filter: blur(6px); border: 1px solid rgba(95,214,196,.3);
+             padding: 1.6vh 1.2vw; }
+  #creator.show { display: flex; }
+  #ctitle { color: var(--accent); font-size: .82vw; letter-spacing: .4em; opacity: .8; margin-bottom: .8vh; }
+  .crow { display: flex; align-items: center; justify-content: space-between; gap: .6vw; padding: .35vh 0; }
+  .crow .cl { color: var(--ink); font-size: .82vw; letter-spacing: .16em; flex: 1; }
+  .crow .cv { color: var(--accent); font-size: .82vw; min-width: 3.2vw; text-align: center; }
+  .crow .ca { color: var(--accent); cursor: pointer; font-size: 1.1vw; opacity: .75; transition: opacity .12s, transform .12s; user-select: none; }
+  .crow .ca:hover { opacity: 1; transform: scale(1.25); }
+  #cfoot { display: flex; gap: .8vw; margin-top: 1.2vh; }
+  #cfoot span { flex: 1; text-align: center; padding: 1vh 0; border: 1px solid var(--accent); color: var(--accent);
+                background: rgba(95,214,196,.08); font-size: .78vw; letter-spacing: .26em; cursor: pointer; transition: background .12s, color .12s; }
+  #cfoot span:hover { background: var(--accent); color: #02110e; }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div id="vignette"></div>
+    <div id="scan"></div>
+    <div class="bar" id="barTop"></div>
+    <div class="bar" id="barBot"></div>
+    <div id="flash"></div>
+    <div id="sub"><div id="card"><span id="tag">MNEME</span><span id="txt"></span><span id="cursor">_</span></div></div>
+    <div id="chooser">
+      <div class="gcard" data-g="m"><span class="gi">&#9794;</span><span class="gl">MALE</span><span class="gs">SLEEVE</span></div>
+      <div class="gcard" data-g="f"><span class="gi">&#9792;</span><span class="gl">FEMALE</span><span class="gs">SLEEVE</span></div>
+    </div>
+    <div id="creator">
+      <div id="ctitle">SLEEVE</div>
+      <div id="crows"></div>
+      <div id="cfoot"><span id="crandom">&#127922; RANDOM</span><span id="cconfirm">CONFIRM</span></div>
+    </div>
+  </div>
+<script>
+  const RES   = 'atena-bridge-entry';   // this CEF's host resource (for NUI callbacks back to Lua)
+  const stage = document.getElementById('stage');
+  const card  = document.getElementById('card');
+  const txt   = document.getElementById('txt');
+  let timer = null, actx = null, amb = null, ambGain = null, ambVol = 0.4;
+
+  function audioCtx() { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); return actx; }
+
+  // ── MNEME voice: one mp3 per line (generated by tools/gen-voice.mjs). The clip is routed through an
+  // analyser so we can read its ENVELOPE and tell Lua when MNEME is actually voicing vs. pausing — the ped's
+  // mouth then tracks the real audio (respects pauses) and auto-follows any future re-recording, no per-line
+  // tuning. The Lua side holds each line for its clip duration; here we just (re)play the clip it carries. ──
+  let voice = null, vsrc = null, analyser = null, mouthRAF = null, mouthOn = false, loudAt = 0;
+  function postMouth(on) {
+    if (on === mouthOn) return;                 // only on change (keeps the NUI→Lua traffic tiny)
+    mouthOn = on;
+    fetch(`https://${RES}/mnemeMouth`, { method: 'POST', body: JSON.stringify({ on }) }).catch(() => {});
+  }
+  // Tell Lua the current clip finished playing — the bridge sequences the NEXT line off THIS, so a line is held
+  // for its EXACT audio length (no decode-latency cut, and no manifest estimate needed if the audio changes).
+  function lineDone() { fetch(`https://${RES}/lineDone`, { method: 'POST', body: '{}' }).catch(() => {}); }
+  function playVoice(src) {
+    stopVoice();
+    if (!src) return;
+    try {
+      const ctx = audioCtx();
+      voice = new Audio(src); voice.volume = 1.0;
+      vsrc = ctx.createMediaElementSource(voice);
+      analyser = ctx.createAnalyser(); analyser.fftSize = 512;
+      vsrc.connect(analyser); analyser.connect(ctx.destination);   // route through WebAudio (full volume)
+      postMouth(true);                          // assume voicing at onset; the envelope refines below
+      const buf = new Uint8Array(analyser.fftSize);
+      const tick = () => {
+        if (!analyser) return;
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0; for (let i = 0; i < buf.length; i++) { const d = (buf[i] - 128) / 128; sum += d * d; }
+        const rms = Math.sqrt(sum / buf.length);
+        const now = performance.now();
+        if (rms > 0.035) loudAt = now;          // speaking threshold
+        postMouth(now - loudAt < 150);          // 150ms hangover → mouth stays open across micro-gaps only
+        mouthRAF = requestAnimationFrame(tick);
+      };
+      mouthRAF = requestAnimationFrame(tick);
+      voice.addEventListener('ended', () => { postMouth(false); lineDone(); });   // clip finished → advance the line
+      voice.play().catch(() => {});             // CEF allows autoplay; if a clip is missing, stay silent
+    } catch (e) { postMouth(true); }            // analyser unavailable → degrade to mouth-on for the clip
+  }
+  function stopVoice() {
+    if (mouthRAF) { cancelAnimationFrame(mouthRAF); mouthRAF = null; }
+    if (voice) { try { voice.pause(); } catch (e) {} }
+    voice = null; vsrc = null; analyser = null;
+    postMouth(false);
+  }
+
+  // ── ambience: heartbeat + faint tinnitus ring + low digital hum (WebAudio, no assets), all summed through
+  // ONE master gain so the bed level is a single knob (ambVol, set from the bridge config). ──
+  function startAmbience() {
+    try {
+      const ctx = audioCtx();
+      ambGain = ctx.createGain(); ambGain.gain.value = ambVol; ambGain.connect(ctx.destination);
+      // low hum (the bed's body — kept low so it doesn't crackle)
+      const hum = ctx.createOscillator(), humG = ctx.createGain();
+      hum.type = 'sawtooth'; hum.frequency.value = 56;
+      humG.gain.value = 0.012; hum.connect(humG); humG.connect(ambGain); hum.start();
+      // tinnitus ring (fades in then slowly down)
+      const ring = ctx.createOscillator(), ringG = ctx.createGain();
+      ring.type = 'sine'; ring.frequency.value = 5200;
+      ringG.gain.setValueAtTime(0.0001, ctx.currentTime);
+      ringG.gain.exponentialRampToValueAtTime(0.012, ctx.currentTime + 1.2);
+      ringG.gain.exponentialRampToValueAtTime(0.002, ctx.currentTime + 8);
+      ring.connect(ringG); ringG.connect(ambGain); ring.start();
+      // heartbeat — a recurring double-thump, rate easing up
+      let bpm = 46, alive = true;
+      function thump(t, g0) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+        g.gain.setValueAtTime(g0, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+        o.connect(g); g.connect(ambGain); o.start(t); o.stop(t + 0.24);
+      }
+      function beat() {
+        if (!alive) return;
+        const t = ctx.currentTime;
+        thump(t, 0.16); thump(t + 0.16, 0.10);
+        bpm = Math.min(72, bpm + 0.6);
+        setTimeout(beat, (60 / bpm) * 1000);
+      }
+      beat();
+      amb = { stop() { alive = false; try { hum.stop(); ring.stop(); } catch (e) {} } };
+    } catch (e) { /* audio not ready — silent */ }
+  }
+  function stopAmbience() { if (amb) { amb.stop(); amb = null; } }
+  function tick() { // soft per-character blip
+    if (!actx) return;
+    try {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'sine'; o.frequency.value = 720;
+      g.gain.setValueAtTime(0.03, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + 0.04);
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + 0.05);
+    } catch (e) {}
+  }
+
+  function type(text, speedMs, doBeep) {
+    if (timer) { clearInterval(timer); timer = null; }
+    txt.textContent = ''; card.classList.add('show');
+    let i = 0;
+    timer = setInterval(() => {
+      if (i >= text.length) { clearInterval(timer); timer = null; return; }
+      const ch = text[i++]; txt.textContent += ch;
+      if (doBeep && ch !== ' ') tick();
+    }, Math.max(8, speedMs || 38));
+  }
+
+  function sceneStart(vol) {
+    if (typeof vol === 'number') ambVol = vol;   // ambience bed level — set from the bridge config
+    stage.classList.add('on'); requestAnimationFrame(() => stage.classList.add('bars')); startAmbience();
+  }
+  function sceneEnd() {
+    if (timer) { clearInterval(timer); timer = null; }
+    card.classList.remove('show'); stage.classList.remove('bars');
+    setTimeout(() => { stage.classList.remove('on'); txt.textContent = ''; }, 600);
+    stopVoice();
+    stopAmbience();
+  }
+
+  // ── interactive chooser (gender pick): the bridge shows it (+ takes NUI focus) on an interactive beat; a
+  // card click posts the choice back to Lua, which forwards the intent to the server and releases focus. ──
+  const chooser = document.getElementById('chooser');   // gender cards
+  const creator = document.getElementById('creator');   // character creator panel
+  const crows   = document.getElementById('crows');
+  const post = (cb, body) => fetch(`https://${RES}/${cb}`, { method: 'POST', body: JSON.stringify(body || {}) });
+
+  chooser.querySelectorAll('.gcard').forEach((c) => c.addEventListener('click', () => {
+    chooser.classList.remove('show');   // optimistic hide; Lua also sends chooserHide after the intent
+    post('genderPick', { gender: c.dataset.g }).catch(() => {});
+  }));
+
+  // build the creator rows from the field list (◀ label value ▶). Each arrow steps that field live.
+  function buildCreator(fields) {
+    crows.innerHTML = '';
+    (fields || []).forEach((f) => {
+      const row = document.createElement('div'); row.className = 'crow';
+      row.innerHTML = `<span class="ca" data-f="${f.field}" data-d="-1">&#9664;</span>`
+        + `<span class="cl">${f.label}</span><span class="cv" id="cv_${f.field}">-</span>`
+        + `<span class="ca" data-f="${f.field}" data-d="1">&#9654;</span>`;
+      crows.appendChild(row);
+    });
+    crows.querySelectorAll('.ca').forEach((a) => a.addEventListener('click', () => {
+      post('creatorEdit', { field: a.dataset.f, dir: Number(a.dataset.d) })
+        .then((r) => r.json()).then((d) => setValues(d && d.values)).catch(() => {});
+    }));
+  }
+  function setValues(v) { if (!v) return; Object.keys(v).forEach((k) => { const el = document.getElementById('cv_' + k); if (el) el.textContent = v[k]; }); }
+  document.getElementById('crandom').addEventListener('click', () => { post('creatorRandom').then((r) => r.json()).then((d) => setValues(d && d.values)).catch(() => {}); });
+  document.getElementById('cconfirm').addEventListener('click', () => { creator.classList.remove('show'); post('sleeveConfirm').catch(() => {}); });
+
+  function showCreator(fields, values) { buildCreator(fields); setValues(values); creator.classList.add('show'); }
+  function showChooser(kind) { if (kind !== 'sleeve') chooser.classList.add('show'); }   // gender cards only
+  function hideChooser() { chooser.classList.remove('show'); creator.classList.remove('show'); }
+
+  window.addEventListener('message', (ev) => {
+    const d = ev.data || {};
+    if (d.action === 'sceneStart') sceneStart(d.volume);
+    else if (d.action === 'line') { type(String(d.text || ''), d.speed, d.beep !== false); playVoice(d.audio); }
+    else if (d.action === 'hideText') { if (timer) { clearInterval(timer); timer = null; } card.classList.remove('show'); }
+    else if (d.action === 'flash') { const f = document.getElementById('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+    else if (d.action === 'creator') showCreator(d.fields, d.values);
+    else if (d.action === 'chooser') showChooser(d.kind);
+    else if (d.action === 'chooserHide') hideChooser();
+    else if (d.action === 'sceneEnd' || d.action === 'clear') { hideChooser(); sceneEnd(); }
+  });
+</script>
+</body>
+</html>
